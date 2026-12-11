@@ -1,0 +1,6 @@
+{
+  "name": "BloodLink",
+  "description": "BloodLink – Blood Donor Finder for registering as a donor, managing availability, and searching verified blood donors by blood group and city.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

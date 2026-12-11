@@ -1,0 +1,51 @@
+{
+  "entities": {
+    "Donor": {
+      "title": "Donor",
+      "description": "Public donor directory profile searchable by blood group and city by authenticated users. Private email is never stored here, and contactPhone is populated only when allowPhoneVisible is true.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the donor (matches document ID)." },
+        "name": { "type": "string", "description": "Full display name of the donor (2 to 80 characters)." },
+        "bloodGroup": { "type": "string", "description": "ABO/Rh blood group.", "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        "city": { "type": "string", "description": "City name formatted for display (2 to 80 characters)." },
+        "cityNormalized": { "type": "string", "description": "Trimmed lowercase city name for case-insensitive matching (2 to 80 characters)." },
+        "available": { "type": "boolean", "description": "Whether the donor is currently available to donate." },
+        "allowPhoneVisible": { "type": "boolean", "description": "Whether the donor permits signed-in users to view their phone number." },
+        "contactPhone": { "type": "string", "description": "10-digit phone number when allowPhoneVisible is true, otherwise empty string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp() upon creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp() on each update." }
+      },
+      "required": ["userId", "name", "bloodGroup", "city", "cityNormalized", "available", "allowPhoneVisible", "contactPhone", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Owner-only private PII document storing the donor's contact email, hashed email key, and 10-digit phone number.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner (matches document ID)." },
+        "email": { "type": "string", "format": "email", "description": "Donor's contact email address (5 to 120 characters)." },
+        "emailKey": { "type": "string", "description": "Lowercase 64-character SHA-256 hex digest of the trimmed lowercased email." },
+        "phone": { "type": "string", "description": "10-digit phone number stored privately for the owner." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp() upon creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp() on each update." }
+      },
+      "required": ["userId", "email", "emailKey", "phone", "createdAt", "updatedAt"]
+    },
+    "DonorEmailReservation": {
+      "title": "DonorEmailReservation",
+      "description": "Uniqueness index mapping a SHA-256 hashed email key to the owning donor's UID so duplicate donor emails are rejected without exposing raw addresses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID that owns this email reservation." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp() upon reservation." }
+      },
+      "required": ["userId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/donors/{userId}": { "schema": { "$ref": "#/entities/Donor" }, "description": "Donor directory profiles indexed by donor UID; private contact info is stripped unless explicitly opted in." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserPrivateProfile" }, "description": "Strictly owner-only private PII for each registered donor." },
+    "/donorEmails/{emailKey}": { "schema": { "$ref": "#/entities/DonorEmailReservation" }, "description": "Immutable uniqueness reservation keyed by SHA-256 hex digest of lowercased email." }
+  }
+}

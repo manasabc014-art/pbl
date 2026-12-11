@@ -1,0 +1,151 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidBloodGroup(group) {
+      return group is string && group in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    }
+
+    function isValidPhone(phone) {
+      return phone is string && phone.size() == 10 && phone.matches('^[0-9]{10}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidDonor(data) {
+      return data.keys().hasAll([
+               'userId', 'name', 'bloodGroup', 'city', 'cityNormalized',
+               'available', 'allowPhoneVisible', 'contactPhone', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'name', 'bloodGroup', 'city', 'cityNormalized',
+               'available', 'allowPhoneVisible', 'contactPhone', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             isValidBloodGroup(data.bloodGroup) &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             data.cityNormalized is string && data.cityNormalized.size() >= 2 && data.cityNormalized.size() <= 80 &&
+             data.available is bool &&
+             data.allowPhoneVisible is bool &&
+             data.contactPhone is string && data.contactPhone.size() <= 10 &&
+             (
+               (data.allowPhoneVisible == true && isValidPhone(data.contactPhone)) ||
+               (data.allowPhoneVisible == false && data.contactPhone == '')
+             ) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['userId', 'email', 'emailKey', 'phone', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'emailKey', 'phone', 'createdAt', 'updatedAt']) &&
+             data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+             data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+             isValidEmailKey(data.emailKey) &&
+             isValidPhone(data.phone) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDonorEmailReservation(data) {
+      return data.keys().hasAll(['userId', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'createdAt']) &&
+             data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /donors/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidDonor(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/users/$(userId));
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidDonor(incoming()) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['available', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'bloodGroup', 'city', 'cityNormalized',
+                           'allowPhoneVisible', 'contactPhone', 'updatedAt'
+                         ])
+                       );
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserPrivateProfile(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/donorEmails/$(incoming().emailKey));
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserPrivateProfile(incoming()) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt']) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailKey', 'phone', 'updatedAt']) &&
+                           existsAfter(/databases/$(database)/documents/donorEmails/$(incoming().emailKey))
+                         )
+                       );
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /donorEmails/{emailKey} {
+      allow get: if isSignedIn() && isValidEmailKey(emailKey) && existing().userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidEmailKey(emailKey) &&
+                       isValidDonorEmailReservation(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() &&
+                       isValidEmailKey(emailKey) &&
+                       existing().userId == request.auth.uid;
+    }
+  }
+}
